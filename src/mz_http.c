@@ -11,7 +11,6 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/socket.h>
-#include <sys/time.h>
 #include <unistd.h>
 
 #define HEADER_LIMIT (64u * 1024u)
@@ -96,10 +95,10 @@ static int read_request(int fd, parsed_request *out) {
     if (!line) { free(buffer); return 400; }
     char method[16], target[4096], version[16], extra;
     if (sscanf(line, "%15s %4095s %15s %c", method, target, version, &extra) != 3 ||
-        (strcmp(version, "HTTP/1.1") != 0 && strcmp(version, "HTTP/1.0") != 0) ||
-        strlen(target) >= 2048) {
+        strncmp(version, "HTTP/1.", 7) != 0) {
         free(buffer); return 400;
     }
+    if (strlen(target) >= sizeof(out->request.path)) { free(buffer); return 414; }
 
     while ((line = strtok_r(NULL, "\r\n", &save)) != NULL) {
         char *colon = strchr(line, ':');
@@ -113,23 +112,23 @@ static int read_request(int fd, parsed_request *out) {
         if (!*line) { free(buffer); return 400; }
         for (char *p = line; *p; ++p)
             if (!(isalnum((unsigned char)*p) || *p == '-')) { free(buffer); return 400; }
-
-        if (strcasecmp(line, "Content-Length") == 0) {
-            if (have_length) { free(buffer); return 400; }
-            char *tail = NULL;
-            errno = 0;
-            unsigned long long value = strtoull(colon, &tail, 10);
-            if (errno || tail == colon || *tail) { free(buffer); return 400; }
-            if (value > BODY_LIMIT) { free(buffer); return 413; }
-            content_length = (size_t)value;
-            have_length = 1;
-        }
-        if (strcasecmp(line, "Transfer-Encoding") == 0) {
-            free(buffer); return 501;
-        }
         out->headers[out->header_count].name = line;
         out->headers[out->header_count].value = colon;
         ++out->header_count;
+        if (strcasecmp(line, "Content-Length") == 0) {
+            char *tail = NULL;
+            errno = 0;
+            unsigned long long value = strtoull(colon, &tail, 10);
+            if (errno || tail == colon || *tail || value > BODY_LIMIT) {
+                free(buffer); return value > BODY_LIMIT ? 413 : 400;
+            }
+            content_length = (size_t)value;
+            have_length = 1;
+        }
+        if (strcasecmp(line, "Transfer-Encoding") == 0 &&
+            strcasecmp(colon, "identity") != 0) {
+            free(buffer); return 501;
+        }
     }
 
     body_bytes = used - header_bytes;
@@ -145,15 +144,17 @@ static int read_request(int fd, parsed_request *out) {
     }
     buffer[header_bytes + content_length] = '\0';
 
-    char *first_space = strchr(buffer, ' ');
-    if (!first_space) { free(buffer); return 400; }
+    out->storage = buffer;
+    /* Header pointers refer into buffer; move body to its final NUL-terminated area. */
+    char *request_line = buffer;
+    char *first_space = strchr(request_line, ' ');
+    if (!first_space) return 400;
     *first_space = '\0';
     char *second_space = strchr(first_space + 1, ' ');
-    if (!second_space) { free(buffer); return 400; }
+    if (!second_space) return 400;
     *second_space = '\0';
 
-    out->storage = buffer;
-    out->request.method = buffer;
+    out->request.method = request_line;
     char *raw_target = first_space + 1;
     char *question = strchr(raw_target, '?');
     if (question) {
@@ -172,8 +173,6 @@ static int write_response(int fd, mz_http_response *response) {
     const char *body = response->body ? response->body : "";
     size_t body_len = response->body ? response->body_len : 0;
     const char *type = response->content_type ? response->content_type : "text/plain; charset=utf-8";
-    if (strchr(type, '\r') || strchr(type, '\n'))
-        type = "text/plain; charset=utf-8";
     int status = response->status >= 100 && response->status <= 599 ? response->status : 200;
     const char *reason = status == 200 ? "OK" :
                          status == 201 ? "Created" :
@@ -261,7 +260,7 @@ int mz_http_server_run(mz_http_server *server) {
             response.body = status == 413 ? "Payload Too Large\n" :
                             status == 431 ? "Request Headers Too Large\n" :
                             status == 501 ? "Transfer-Encoding not supported\n" :
-                            status == 500 ? "Internal Server Error\n" : "Bad Request\n";
+                            "Bad Request\n";
             response.body_len = strlen(response.body);
         } else {
             for (size_t i = 0; i < server->route_count; ++i) {
@@ -285,10 +284,7 @@ int mz_http_server_run(mz_http_server *server) {
 }
 
 void mz_http_server_stop(mz_http_server *server) {
-    if (server) {
-        server->stopping = 1;
-        if (server->listen_fd >= 0) shutdown(server->listen_fd, SHUT_RDWR);
-    }
+    if (server) server->stopping = 1;
 }
 
 void mz_http_server_free(mz_http_server *server) {

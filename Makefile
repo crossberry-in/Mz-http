@@ -21,7 +21,7 @@ $(BUILD)/hello: examples/hello.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
 test: all
-	@echo "Build smoke test passed. Run ./build/hello and curl http://127.0.0.1:8080/"
+	sh tests/smoke.sh
 
 clean:
 	rm -rf $(BUILD)
