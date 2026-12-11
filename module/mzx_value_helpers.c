@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * mzx_value_helpers.c — convenience value constructors for C MZX module
  * authors (implements the helpers declared in mzx_abi.h).

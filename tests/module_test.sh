@@ -22,7 +22,9 @@ if [ -z "$MOZHI_BIN" ] || [ ! -x "$MOZHI_BIN" ]; then
 fi
 MZ="$(cd "$(dirname "$MOZHI_BIN")" && pwd)/$(basename "$MOZHI_BIN")"
 
-INTERP_INC="${MOZHI_REPO:-/home/z/my-project/mozhi-repo}/interpreter/include"
+INTERP_INC="$(pwd)/mozhi-runtime/interpreter/include"
+[ -d "$INTERP_INC" ] || INTERP_INC="${MOZHI_REPO:-$ROOT/mozhi-runtime}/interpreter/include"
+[ -d "$INTERP_INC" ] || INTERP_INC="$(cd "$(dirname "$MOZHI_BIN")/.." && pwd)/include"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
@@ -38,6 +40,12 @@ fail() { FAIL=$((FAIL+1)); echo "FAIL: $*"; }
 
 PORT="${MZ_HTTP_TEST_PORT:-18099}"
 
+# per-platform artifact name (3.15.1+): pkg build names the container via
+# [release.platforms] for the building machine's triple, so the test must
+# look for the same name on both CI legs (x86_64 and arm64 runners).
+TRIPLE="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m | sed 's/^amd64$/x86_64/')"
+ART="mz-http-$TRIPLE.mzx"
+
 # 1. compile the module shared library (real C toolchain output)
 mkdir -p "$ROOT/build"
 if ! cc -shared -fPIC -O2 -Iinclude -I"$INTERP_INC" \
@@ -50,14 +58,14 @@ ok
 
 # 2. package the MZX library container
 "$MZ" pkg build --format mzx "$ROOT" > "$WORK/build.out" 2>&1 || fail "pkg build --format mzx"
-[ -f "$ROOT/build/mz-http.mzx" ] && ok || fail "container missing"
-"$MZ" pkg verify "$ROOT/build/mz-http.mzx" > "$WORK/verify.out" 2>&1 || fail "pkg verify"
-grep -q "mz-http 1.0.0" "$WORK/verify.out" && ok || fail "verify identity"
+[ -f "$ROOT/build/$ART" ] && ok || fail "container missing ($ART)"
+"$MZ" pkg verify "$ROOT/build/$ART" > "$WORK/verify.out" 2>&1 || fail "pkg verify"
+grep -q "mz-http 1.0.2" "$WORK/verify.out" && ok || fail "verify identity"
 
 # 3. binary-only install + source exclusion
 "$MZ" i "$ROOT" --root "$MOZHI_PACKAGES" > "$WORK/install.out" 2>&1 || fail "binary-only install"
 INST="$MOZHI_PACKAGES/mz-http"
-for f in mozhi.toml mz-http.mzx metadata.json; do
+for f in mozhi.toml "$ART" metadata.json; do
     [ -f "$INST/$f" ] && ok || fail "installed layout missing $f"
 done
 LEAKS="$(find "$INST" \( -name '*.c' -o -name '*.h' -o -name '*.so' -o -name '*.mz' -o -name '*.rs' -o -name '*.go' \) 2>/dev/null | wc -l)"
@@ -96,7 +104,7 @@ CODE_BADM="$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "http://127.0.0.1:
 
 # server banner output from the module exports (route_count=3, version)
 sleep 0.2
-if grep -q "^3$" "$APP/server.log" && grep -q "mz-http 1.0.0 (MZX library module, ABI 1)" "$APP/server.log"; then
+if grep -q "^3$" "$APP/server.log" && grep -q "mz-http 1.0.2 (MZX library module, ABI 1)" "$APP/server.log"; then
     ok
 else
     fail "module exports inside the server program (route_count/version)"
