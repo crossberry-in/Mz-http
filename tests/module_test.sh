@@ -94,7 +94,10 @@ echo(mz_http.route_count(app))
 echo(mz_http.version())
 mz_http.listen(app)
 EOF
-(cd "$APP" && "$MZ" app.mz > server.log 2>&1 & echo $! > "$APP/pid")
+# stdbuf -oL: echo() output must reach server.log even while listen()
+# still blocks (stdout to a file is block-buffered otherwise, and the
+# banner would only flush at process exit)
+(cd "$APP" && stdbuf -oL "$MZ" app.mz > server.log 2>&1 & echo $! > "$APP/pid")
 sleep 1.5
 
 CODE_HEALTH="$(curl -s -o "$WORK/health.out" -w "%{http_code}" "http://127.0.0.1:$PORT/health" || echo 000)"
@@ -109,17 +112,18 @@ CODE_BADM="$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "http://127.0.0.1:
 [ "$CODE_404" = "404" ] && ok || fail "404 for unknown path ($CODE_404)"
 [ "$CODE_BADM" = "404" ] && ok || fail "404 for wrong-method request ($CODE_BADM)"
 
-# server banner output from the module exports (route_count=3, version)
-sleep 0.2
+# server banner output from the module exports (route_count=3, version):
+# asserted AFTER the graceful shutdown because the runtime flushes its
+# stdout on exit (SIGTERM stops listen()); stdbuf -oL covers binaries
+# without a graceful handler
+kill "$(cat "$APP/pid")" 2>/dev/null
+sleep 0.5
 if grep -q "^3$" "$APP/server.log" && grep -q "mz-http 1.0.2 (MZX library module, ABI 1)" "$APP/server.log"; then
     ok
 else
     fail "module exports inside the server program (route_count/version)"
     echo "---- server.log ----"; cat "$APP/server.log" | head -8
 fi
-
-kill "$(cat "$APP/pid")" 2>/dev/null
-sleep 0.3
 
 # 5. error paths: bad port and invalid handle
 cat > "$APP/bad.mz" <<'EOF'
