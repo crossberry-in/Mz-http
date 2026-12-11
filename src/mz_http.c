@@ -322,3 +322,11 @@ const char *mz_http_request_header(const mz_http_request *request,
             return request->headers[i].value;
     return NULL;
 }
+
+unsigned short mz_http_port(const mz_http_server *server) {
+    return server ? server->port : 0;
+}
+
+size_t mz_http_route_count(const mz_http_server *server) {
+    return server ? server->route_count : 0;
+}

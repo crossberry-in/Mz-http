@@ -1,0 +1,28 @@
+# installed by `mz install` (binary-only release; source code excluded)
+[package]
+name = "mz-http"
+version = "1.0.0"
+entry = "mz-http.mzx"
+type = "library"
+
+[release]
+enabled = true
+format = "mzx"
+artifact = "mz-http.mzx"
+install = "binary-only"
+exclude_source = true
+
+[mzx]
+module = "mz_http"
+abi = "1"
+
+[mzx.exports]
+version = 0
+create_server = 1
+get = 3
+post = 3
+listen = 1
+stop = 1
+drop = 1
+route_count = 1
+port = 1

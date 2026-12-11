@@ -1,0 +1,33 @@
+# Mz-http release pipeline.
+#
+# Wraps the C HTTP server core into an MZX library module (.mzx),
+# validates and tests it against the Mozhi runtime, then publishes a
+# GitHub Release with the .mzx artifact, its SHA-256 sidecar and a
+# release manifest. Publishing happens only when every step passes
+# (see the reusable workflow in crossberry-in/mozhi).
+#
+# Trigger: push a version tag (v1.0.0, v1.1.0, ...) matching the
+# version in mozhi.toml, or run manually via workflow_dispatch
+# (dispatch runs validate/test only — no release).
+
+name: mz-http MZX release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+jobs:
+  build-and-release:
+    uses: crossberry-in/mozhi/.github/workflows/mzx-release.yml@main
+    with:
+      package_dir: "."
+      build_command: "make module-so"
+      test_command: "MOZHI_BIN=$PWD/mozhi-runtime/interpreter/build/mozhi bash tests/module_test.sh"
+      smoke_import: |
+        import mz_http
+        echo(mz_http.version())
+      mozhi_ref: "main"
+    permissions:
+      contents: write
