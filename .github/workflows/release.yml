@@ -78,7 +78,12 @@ jobs:
           curl -fsSL --retry 3 -o mozhi-bin "$BASE/$ASSET"
           chmod +x mozhi-bin
           curl -fsSL --retry 3 -o checksums-sha256.txt "$BASE/checksums-sha256.txt"
-          grep "  $ASSET\$" checksums-sha256.txt | sha256sum -c -
+          EXPECTED="$(grep "  $ASSET\$" checksums-sha256.txt | cut -d' ' -f1)"
+          ACTUAL="$(sha256sum mozhi-bin | cut -d' ' -f1)"
+          [ -n "$EXPECTED" ] || { echo "::error::$ASSET missing from checksums"; exit 1; }
+          [ "$EXPECTED" = "$ACTUAL" ] \
+            || { echo "::error::interpreter checksum mismatch"; exit 1; }
+          echo "interpreter checksum verified ($ACTUAL)"
           ./mozhi-bin --version
 
       - name: Compile the module into build/<name>.so
