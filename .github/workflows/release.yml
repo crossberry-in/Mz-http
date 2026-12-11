@@ -155,9 +155,11 @@ jobs:
           source "$RUNNER_TEMP/build-meta.env"
           ART="build/$artifact"
           SHA="$(cut -d' ' -f1 "$ART.sha256")"
+          ABI="$(sed -n 's/^abi *= *"\([0-9]*\)"/\1/p' mozhi.toml | head -1)"
+          ABI="${ABI:-1}"
           python3 tools/mzx_release_tools.py release-manifest \
             "$name" "$version" "$artifact" "$SHA" \
-            "${{ steps.plat.outputs.triple }}" \
+            "${{ steps.plat.outputs.triple }}" --abi "$ABI" \
             > "build/release-manifest.${{ steps.plat.outputs.triple }}.json"
           cat "build/release-manifest.${{ steps.plat.outputs.triple }}.json"
 

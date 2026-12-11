@@ -153,15 +153,26 @@ def cmd_platform_artifact(argv: list[str]) -> int:
 
 
 def cmd_release_manifest(argv: list[str]) -> int:
-    if len(argv) != 5:
+    abi = 1
+    args = list(argv)
+    # optional --abi N (module ABI level of the release; MZXL v2
+    # containers ship "2")
+    if "--abi" in args:
+        i = args.index("--abi")
+        if i + 1 >= len(args):
+            print("--abi requires a value", file=sys.stderr)
+            return 2
+        abi = int(args[i + 1])
+        args = args[:i] + args[i + 2:]
+    if len(args) != 5:
         print("usage: release-manifest <name> <version> <artifact> <sha256> "
-              "<platform>", file=sys.stderr)
+              "<platform> [--abi N]", file=sys.stderr)
         return 2
-    name, version, artifact, sha, platform = argv
+    name, version, artifact, sha, platform = args
     doc = {
         "name": name,
         "version": version,
-        "abi": 1,
+        "abi": abi,
         "platform": platform,
         "artifact": artifact,
         "artifact_sha256": sha,
