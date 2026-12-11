@@ -29,6 +29,10 @@ on:
   push:
     tags:
       - "v*.*.*"
+    branches:
+      - "**"        # push events on branches never publish (release job
+                    # is tag-gated) — they only validate the pipeline
+  pull_request:
   workflow_dispatch:
 
 permissions:
