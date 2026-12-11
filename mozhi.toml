@@ -1,6 +1,6 @@
 [package]
 name = "mz-http"
-version = "1.0.0"
+version = "1.0.1"
 description = "HTTP/1.1 static-response server for Mozhi, delivered as an MZX binary module"
 type = "library"
 
@@ -14,6 +14,10 @@ exclude_source = true
 [build]
 language = "c"
 workflow = ".github/workflows/release.yml"
+# single-command build: `mz pkg build --format mzx` compiles the C core
+# + adapter and wraps the result (sdk/include ships the ABI header)
+sources = ["module/*.c", "src/*.c"]
+include = ["include", "sdk/include"]
 
 [mzx]
 module = "mz_http"
