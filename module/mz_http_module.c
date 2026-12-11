@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /*
  * mz_http_module.c — MZX library module adapter over the Mz-http C core.
  *
@@ -116,7 +117,7 @@ static server_slot* slot_of(const mz_value* args, size_t i) {
 
 static mz_value* ex_version(const mz_value* args, size_t argc) {
     (void)args; (void)argc;
-    return mz_value_string_new("mz-http 1.0.0 (MZX library module, ABI 1)");
+    return mz_value_string_new("mz-http 1.0.2 (MZX library module, ABI 1)");
 }
 
 static mz_value* ex_create_server(const mz_value* args, size_t argc) {
@@ -240,7 +241,7 @@ static const mz_export k_exports[] = {
 const mz_module_desc* mz_module_init(void) {
     static const mz_module_desc desc = {
         "mz-http",           /* matches the manifest package name */
-        "1.0.0",
+        "1.0.2",
         MZX_ABI_VERSION,
         sizeof(k_exports) / sizeof(k_exports[0]),
         k_exports,

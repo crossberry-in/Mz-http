@@ -1,15 +1,23 @@
 [package]
 name = "mz-http"
-version = "1.0.1"
+version = "1.0.2"
 description = "HTTP/1.1 static-response server for Mozhi, delivered as an MZX binary module"
 type = "library"
 
 [release]
 enabled = true
 format = "mzx"
-artifact = "mz-http.mzx"
+artifact = "mz-http.mzx"   # fallback for single-artifact (pre-3.15.1) installers
 install = "binary-only"
 exclude_source = true
+
+# per-platform artifacts (3.15.1+): 'mz install' picks the entry for the
+# running machine — an aarch64 user gets the aarch64 build, never x86_64.
+# Each CI leg (ubuntu-latest, ubuntu-24.04-arm) names its container via
+# this table, so a release publishes one verified .mzx per platform.
+[release.platforms]
+linux-x86_64  = "mz-http-linux-x86_64.mzx"
+linux-aarch64 = "mz-http-linux-aarch64.mzx"
 
 [build]
 language = "c"
