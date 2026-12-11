@@ -7,13 +7,45 @@ This repository is intentionally self-contained. It does not modify, vendor, or 
 
 ## Current status
 
-- [x] Small POSIX C server core with exact-method/exact-path routing.
+- [x] Small POSIX C server core with exact-method/exact-path routing
+      plus a dynamic-handler fallback and peer-IP capture (v1.1+).
 - [x] Bounded HTTP request parsing and response writing.
 - [x] Example C application and Makefile.
-- [x] Mozhi-facing adapter: an MZX library module (ABI 1) in `module/`.
-- [x] Mozhi package metadata (`mozhi.toml`) and release automation
-      (`.github/workflows/release.yml`, reusable pipeline in
-      `crossberry-in/mozhi`).
+- [x] Mozhi-facing adapter: an MZX library module (ABI 2) in `module/`
+      — static routes (ABI v1 surface, unchanged) AND dynamic
+      per-request Mozhi callbacks via `on_request` (ABI v2).
+- [x] Mozhi package metadata (`mozhi.toml`) and self-contained release
+      automation (`.github/workflows/release.yml`: multi-platform
+      matrix, per-platform artifacts + merged release manifest).
+
+## Dynamic per-request Mozhi handlers (ABI v2)
+
+v1.1.0 adds `on_request`: a Mozhi function invoked for every request
+that matches no static route. The handler receives a request map
+(`method`, `path`, `query`, `client_ip`, `headers`, `body`) plus a
+context map (`request_id`, `server`) and returns a response map
+(`status`, `content_type`, `body` — a bare string return is a 200 text
+body). Handler runtime errors become HTTP 500 with a generic body; the
+server keeps serving. Handlers can be replaced or cleared
+(`on_request(app, 0)`) at any time; replacing releases the previous
+callback handle.
+
+```rust
+import mz_http
+
+let app = mz_http.create_server(8080)
+mz_http.get(app, "/health", "OK")        # static (ABI v1 surface)
+mz_http.on_request(app, fn(req) {        # dynamic (ABI v2)
+    return {status: 200, content_type: "text/plain",
+            body: "echo: " + req.path + " (" + req.method + ")"}
+})
+mz_http.listen(app)
+```
+
+Callbacks run under the runtime's callback lock (serialized Mozhi
+evaluation — the same model as the built-in `web` module). Requires
+Mozhi with MZX ABI v2 support (Mozhi 3.16+). See `MZX_ABI_V2.md` in
+the runtime repository for the full contract.
 
 ## Use from Mozhi (binary-only install)
 

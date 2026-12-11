@@ -67,7 +67,8 @@ ok
 "$MZ" pkg build --format mzx "$ROOT" > "$WORK/build.out" 2>&1 || fail "pkg build --format mzx"
 [ -f "$ROOT/build/$ART" ] && ok || fail "container missing ($ART)"
 "$MZ" pkg verify "$ROOT/build/$ART" > "$WORK/verify.out" 2>&1 || fail "pkg verify"
-grep -q "mz-http 1.0.2" "$WORK/verify.out" && ok || fail "verify identity"
+grep -q "mz-http 1.1.0" "$WORK/verify.out" && ok || fail "verify identity"
+grep -q "ABI v2" "$WORK/verify.out" && ok || fail "verify ABI 2 stamp"
 
 # 3. binary-only install + source exclusion
 "$MZ" i "$ROOT" --root "$MOZHI_PACKAGES" > "$WORK/install.out" 2>&1 || fail "binary-only install"
@@ -97,7 +98,11 @@ EOF
 # stdbuf -oL: echo() output must reach server.log even while listen()
 # still blocks (stdout to a file is block-buffered otherwise, and the
 # banner would only flush at process exit)
-(cd "$APP" && stdbuf -oL "$MZ" app.mz > server.log 2>&1 & echo $! > "$APP/pid")
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" app.mz > server.log 2>&1 &
+    echo $! > "$APP/pid"
+)
 sleep 1.5
 
 CODE_HEALTH="$(curl -s -o "$WORK/health.out" -w "%{http_code}" "http://127.0.0.1:$PORT/health" || echo 000)"
@@ -118,7 +123,7 @@ CODE_BADM="$(curl -s -o /dev/null -w "%{http_code}" -X DELETE "http://127.0.0.1:
 # without a graceful handler
 kill "$(cat "$APP/pid")" 2>/dev/null
 sleep 0.5
-if grep -q "^3$" "$APP/server.log" && grep -q "mz-http 1.0.2 (MZX library module, ABI 1)" "$APP/server.log"; then
+if grep -q "^3$" "$APP/server.log" && grep -q "mz-http 1.1.0 (MZX library module, ABI 2)" "$APP/server.log"; then
     ok
 else
     fail "module exports inside the server program (route_count/version)"
@@ -143,6 +148,164 @@ import mz_http
 echo(mz_http.get(0))
 EOF
 (cd "$APP" && "$MZ" badarity.mz 2>&1) | grep -q "expected at least 3 argument(s)" && ok || fail "arity enforcement"
+
+# ----------------------------------------------------------------
+# 7. ABI v2: dynamic per-request Mozhi callback (request map, query,
+#    client_ip, method) — live server
+# ----------------------------------------------------------------
+PORT2=$((PORT + 1))
+cat > "$APP/dyn.mz" <<EOF
+import mz_http
+let app = mz_http.create_server($PORT2)
+mz_http.get(app, "/health", "OK")
+mz_http.on_request(app, fn(req) {
+    if req.path == "/hi" {
+        return {status: 200, content_type: "text/plain",
+                body: "hi " + req.query + " ip=" + req.client_ip}
+    }
+    if req.path == "/meta" {
+        return {status: 200, content_type: "application/json",
+                body: "{\\"method\\": \\"" + req.method + "\\", \\"route_count\\": " + string(mz_http.route_count(app)) + "}"}
+    }
+    return {status: 404, content_type: "text/plain", body: "nope"}
+})
+echo("ready")
+mz_http.listen(app)
+EOF
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" dyn.mz > dyn.log 2>&1 &
+    echo $! > "$APP/pid2"
+)
+sleep 1.5
+DYN_HI="$(curl -s --max-time 8 "http://127.0.0.1:$PORT2/hi?q=world" || echo CURLFAIL)"
+[ "$DYN_HI" = "hi q=world ip=127.0.0.1" ] && ok || fail "dynamic handler request map (got: $DYN_HI)"
+DYN_META="$(curl -s --max-time 8 -X POST "http://127.0.0.1:$PORT2/meta" || echo CURLFAIL)"
+echo "$DYN_META" | grep -q '"method": "POST"' && ok || fail "dynamic handler sees the method (got: $DYN_META)"
+CODE_D404="$(curl -s -o "$WORK/d404.out" -w "%{http_code}" --max-time 8 "http://127.0.0.1:$PORT2/none" || echo 000)"
+[ "$CODE_D404" = "404" ] && [ "$(cat "$WORK/d404.out")" = "nope" ] && ok || fail "dynamic 404 path ($CODE_D404)"
+CODE_HEALTH2="$(curl -s --max-time 8 "http://127.0.0.1:$PORT2/health" || echo 000)"
+[ "$CODE_HEALTH2" = "OK" ] && ok || fail "static route still works beside dynamic handler"
+grep -q "^ready$" "$APP/dyn.log" && ok || fail "v2 server started"
+kill "$(cat "$APP/pid2")" 2>/dev/null
+sleep 0.3
+
+# 8. ABI v2: handler failure -> 500, server survives
+PORT3=$((PORT + 2))
+cat > "$APP/dynfail.mz" <<EOF
+import mz_http
+let app = mz_http.create_server($PORT3)
+mz_http.on_request(app, fn(req) {
+    if req.path == "/fail" {
+        let z = 1 / 0
+        return {status: 200, body: "never"}
+    }
+    return {status: 200, content_type: "text/plain", body: "fine"}
+})
+mz_http.listen(app)
+EOF
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" dynfail.mz > dynfail.log 2>&1 &
+    echo $! > "$APP/pid3"
+)
+sleep 1.5
+CODE_FAIL="$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "http://127.0.0.1:$PORT3/fail" || echo 000)"
+[ "$CODE_FAIL" = "500" ] && ok || fail "callback failure maps to 500 ($CODE_FAIL)"
+CODE_OK="$(curl -s --max-time 8 "http://127.0.0.1:$PORT3/any" || echo 000)"
+[ "$CODE_OK" = "fine" ] && ok || fail "server survives a failed callback"
+grep -q "handler error" "$APP/dynfail.log" && ok || fail "failure logged to stderr"
+kill "$(cat "$APP/pid3")" 2>/dev/null
+
+# 9. ABI v2: handler replacement releases the old callback; clear (0)
+# restores the core default 404
+PORT4=$((PORT + 3))
+cat > "$APP/dynreplace.mz" <<EOF
+import mz_http
+let app = mz_http.create_server($PORT4)
+mz_http.on_request(app, fn(req) { return "v1" })
+mz_http.on_request(app, fn(req) { return "v2:" + req.method })
+mz_http.on_request(app, fn(req) { return "v3" })
+mz_http.on_request(app, 0)
+echo("cleared")
+mz_http.listen(app)
+EOF
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" dynreplace.mz > dynreplace.log 2>&1 &
+    echo $! > "$APP/pid4"
+)
+sleep 1.5
+CODE_CLR="$(curl -s -o /dev/null -w "%{http_code}" --max-time 8 "http://127.0.0.1:$PORT4/x" || echo 000)"
+[ "$CODE_CLR" = "404" ] && ok || fail "cleared handler falls back to core 404 ($CODE_CLR)"
+grep -q "^cleared$" "$APP/dynreplace.log" && ok || fail "replacement cycles ran"
+kill "$(cat "$APP/pid4")" 2>/dev/null
+
+# 10. ABI v2: functions nested in arrays/maps are rejected cleanly
+cat > "$APP/dynnested.mz" <<'EOF'
+import mz_http
+let app = mz_http.create_server(19998)
+let wrapped = [fn(req) { return "x" }]
+mz_http.on_request(app, wrapped)
+EOF
+(cd "$APP" && "$MZ" dynnested.mz 2>&1) | grep -q "callback functions must be passed as direct export arguments" && ok || fail "nested function rejected"
+
+# 11. ABI v2: repeated requests (50x) on one server
+PORT5=$((PORT + 4))
+cat > "$APP/dynrepeat.mz" <<EOF
+import mz_http
+let app = mz_http.create_server($PORT5)
+mz_http.on_request(app, fn(req) {
+    return {status: 200, content_type: "text/plain", body: "n:" + req.path}
+})
+mz_http.listen(app)
+EOF
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" dynrepeat.mz > dynrepeat.log 2>&1 &
+    echo $! > "$APP/pid5"
+)
+sleep 1.5
+REPEAT_OK=0
+for i in $(seq 1 50); do
+    [ "$(curl -s --max-time 8 "http://127.0.0.1:$PORT5/r" || echo X)" = "n:/r" ] && REPEAT_OK=$((REPEAT_OK+1))
+done
+[ $REPEAT_OK -eq 50 ] && ok || fail "repeated requests ($REPEAT_OK/50)"
+kill "$(cat "$APP/pid5")" 2>/dev/null
+
+# 12. ABI v2: simultaneous requests (15 dynamic + 15 static in parallel)
+PORT6=$((PORT + 5))
+cat > "$APP/dynconc.mz" <<EOF
+import mz_http
+let app = mz_http.create_server($PORT6)
+mz_http.get(app, "/static", "STATIC-OK")
+mz_http.on_request(app, fn(req) {
+    return {status: 200, content_type: "text/plain", body: "dyn:" + req.path}
+})
+mz_http.listen(app)
+EOF
+(
+    cd "$APP" || exit 1
+    stdbuf -oL "$MZ" dynconc.mz > dynconc.log 2>&1 &
+    echo $! > "$APP/pid6"
+)
+sleep 1.5
+CPIDS=""
+for i in $(seq 1 15); do
+    curl -s --max-time 15 "http://127.0.0.1:$PORT6/d$i" > "$WORK/cdyn$i.out" & CPIDS="$CPIDS $!"
+done
+for i in $(seq 1 15); do
+    curl -s --max-time 15 "http://127.0.0.1:$PORT6/static" > "$WORK/cst$i.out" & CPIDS="$CPIDS $!"
+done
+wait $CPIDS
+DYN_OK=0; STA_OK=0
+for i in $(seq 1 15); do
+    [ "$(cat "$WORK/cdyn$i.out" 2>/dev/null)" = "dyn:/d$i" ] && DYN_OK=$((DYN_OK+1))
+    [ "$(cat "$WORK/cst$i.out" 2>/dev/null)" = "STATIC-OK" ] && STA_OK=$((STA_OK+1))
+done
+[ $DYN_OK -eq 15 ] && ok || fail "concurrent dynamic requests ($DYN_OK/15)"
+[ $STA_OK -eq 15 ] && ok || fail "concurrent static requests ($STA_OK/15)"
+kill "$(cat "$APP/pid6")" 2>/dev/null
 
 echo "module_test: $PASS passed, $FAIL failed"
 [ $FAIL -eq 0 ]

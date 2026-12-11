@@ -33,12 +33,14 @@ struct mz_http_server {
     volatile sig_atomic_t stopping;
     route_entry routes[ROUTE_LIMIT];
     size_t route_count;
+    mz_http_handler dynamic_handler;   /* fallback for unmatched routes */
 };
 
 typedef struct {
     char *storage;
     mz_http_header headers[MZ_HTTP_MAX_HEADERS];
     size_t header_count;
+    char client_ip[64];
     mz_http_request request;
 } parsed_request;
 
@@ -219,6 +221,13 @@ int mz_http_route(mz_http_server *server, const char *method,
     return 0;
 }
 
+int mz_http_set_dynamic_handler(mz_http_server *server,
+                                mz_http_handler handler) {
+    if (!server) return -1;
+    server->dynamic_handler = handler;
+    return 0;
+}
+
 int mz_http_server_run(mz_http_server *server) {
     if (!server || server->listen_fd >= 0) return -1;
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -244,7 +253,9 @@ int mz_http_server_run(mz_http_server *server) {
     sigaction(SIGTERM, &sa, NULL);
 
     while (!server->stopping) {
-        int client = accept(fd, NULL, NULL);
+        struct sockaddr_storage peer;
+        socklen_t peer_len = sizeof(peer);
+        int client = accept(fd, (struct sockaddr *)&peer, &peer_len);
         if (client < 0) {
             if (errno == EINTR) continue;
             if (server->stopping) break;
@@ -254,6 +265,17 @@ int mz_http_server_run(mz_http_server *server) {
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
         parsed_request parsed;
         memset(&parsed, 0, sizeof(parsed));
+        {
+            char ipbuf[64] = "";
+            if (peer.ss_family == AF_INET) {
+                struct sockaddr_in *sin = (struct sockaddr_in *)&peer;
+                inet_ntop(AF_INET, &sin->sin_addr, ipbuf, sizeof(ipbuf));
+            } else if (peer.ss_family == AF_INET6) {
+                struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&peer;
+                inet_ntop(AF_INET6, &sin6->sin6_addr, ipbuf, sizeof(ipbuf));
+            }
+            snprintf(parsed.client_ip, sizeof(parsed.client_ip), "%s", ipbuf);
+        }
         mz_http_response response = {404, "text/plain; charset=utf-8", "Not Found\n", 10};
         int status = read_request(client, &parsed);
         if (status != 0) {
@@ -264,14 +286,21 @@ int mz_http_server_run(mz_http_server *server) {
                             status == 500 ? "Internal Server Error\n" : "Bad Request\n";
             response.body_len = strlen(response.body);
         } else {
+            parsed.request.client_ip = parsed.client_ip;
+            int matched = 0;
             for (size_t i = 0; i < server->route_count; ++i) {
                 route_entry *r = &server->routes[i];
                 if (strcmp(r->method, parsed.request.method) == 0 &&
                     strcmp(r->path, parsed.request.path) == 0) {
                     response = (mz_http_response){200, "text/plain; charset=utf-8", "", 0};
                     r->handler(&parsed.request, &response);
+                    matched = 1;
                     break;
                 }
+            }
+            if (!matched && server->dynamic_handler) {
+                response = (mz_http_response){200, "text/plain; charset=utf-8", "", 0};
+                server->dynamic_handler(&parsed.request, &response);
             }
         }
         (void)write_response(client, &response);

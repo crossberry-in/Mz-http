@@ -1,6 +1,6 @@
 [package]
 name = "mz-http"
-version = "1.0.2"
+version = "1.1.0"
 description = "HTTP/1.1 static-response server for Mozhi, delivered as an MZX binary module"
 type = "library"
 
@@ -29,11 +29,12 @@ include = ["include", "sdk/include"]
 
 [mzx]
 module = "mz_http"
-abi = "1"
+abi = "2"   # MZX ABI v2: dynamic per-request Mozhi callbacks
 
 [mzx.exports]
 version = 0
 create_server = 1
+on_request = 2
 get = 3
 post = 3
 listen = 1

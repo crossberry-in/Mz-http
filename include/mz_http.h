@@ -22,6 +22,7 @@ typedef struct {
     size_t body_len;
     const mz_http_header *headers;
     size_t header_count;
+    const char *client_ip;   /* dotted-quad of the peer (v1.1+) */
 } mz_http_request;
 
 typedef struct {
@@ -37,6 +38,11 @@ typedef void (*mz_http_handler)(const mz_http_request *, mz_http_response *);
 mz_http_server *mz_http_server_new(const char *host, unsigned short port);
 int mz_http_route(mz_http_server *server, const char *method,
                   const char *path, mz_http_handler handler);
+/* Dynamic-handler fallback (v1.1+): invoked for requests that match NO
+ * registered route. Pass NULL to clear. Runs on the server thread
+ * (single-threaded core), after the exact-path route table. */
+int mz_http_set_dynamic_handler(mz_http_server *server,
+                                mz_http_handler handler);
 int mz_http_server_run(mz_http_server *server);
 void mz_http_server_stop(mz_http_server *server);
 void mz_http_server_free(mz_http_server *server);
