@@ -1,0 +1,13 @@
+{
+  "name": "mz-http",
+  "version": "1.0.0",
+  "module": "mz_http",
+  "description": "HTTP/1.1 static-response server for Mozhi, delivered as an MZX binary module",
+  "source": "/home/z/my-project/audit/Mz-http",
+  "tag": "",
+  "artifact": "mz-http.mzx",
+  "artifact_sha256": "2e30104acf8800135e701790fb1dec9bc20353ad1aa2f5762dfa214764352159",
+  "platform": "linux-x86_64",
+  "abi": 1,
+  "installed_at": "2026-12-11T08:25:39Z"
+}
