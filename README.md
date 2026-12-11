@@ -1,6 +1,6 @@
 # Mz-http
 
-**C HTTP/1.1 server core for Mozhi applications.**
+**C HTTP/1.1 server core for Mozhi applications, delivered as an MZX binary module.**
 
 This repository is intentionally self-contained. It does not modify, vendor, or patch
 `crossberry-in/mozhi`.
@@ -10,22 +10,67 @@ This repository is intentionally self-contained. It does not modify, vendor, or 
 - [x] Small POSIX C server core with exact-method/exact-path routing.
 - [x] Bounded HTTP request parsing and response writing.
 - [x] Example C application and Makefile.
-- [ ] Mozhi-facing adapter.
-- [ ] Mozhi package metadata and install/release automation.
+- [x] Mozhi-facing adapter: an MZX library module (ABI 1) in `module/`.
+- [x] Mozhi package metadata (`mozhi.toml`) and release automation
+      (`.github/workflows/release.yml`, reusable pipeline in
+      `crossberry-in/mozhi`).
 
-The current release is a **C library/server core**, not yet a direct `.mz` FFI
-module. The existing Mozhi interpreter has built-in `web`/`http` modules, but
-its documented external C registration/source-level FFI is not available in
-the native scalar toolchain. This project will not pretend that an unsupported
-`.mz` import works. A separate adapter will be designed without changing the
-Mozhi compiler/runtime repository.
+## Use from Mozhi (binary-only install)
+
+Users install the compiled module from a GitHub Release — no C toolchain
+is needed on the user's machine:
+
+```sh
+mz install @crossberry-in/Mz-http
+# or a pinned version:
+mz install @crossberry-in/Mz-http@1.0.0
+```
+
+The install contains only the verified container and metadata:
+
+```
+~/.mozhi/packages/mz-http/
+├── mozhi.toml
+├── mz-http.mzx
+└── metadata.json
+```
+
+Then use it in a Mozhi program:
+
+```rust
+import mz_http
+
+let app = mz_http.create_server(8080)
+
+mz_http.get(app, "/", "Hello from Mozhi")
+mz_http.get(app, "/health", "OK")
+
+mz_http.listen(app)
+```
+
+Module API (MZX library module, ABI 1):
+
+| Export | Arguments | Result |
+| --- | --- | --- |
+| `version()` | — | module version string |
+| `create_server(port)` | 1..65535 | server handle (int) |
+| `get(handle, path, body[, content_type])` | — | `true` or error |
+| `post(handle, path, body[, content_type])` | — | `true` or error |
+| `listen(handle)` | blocks, runs the event loop | `true` or error |
+| `stop(handle)` / `drop(handle)` | — | `true` or error |
+| `route_count(handle)` / `port(handle)` | — | int |
+
+Routes are exact method+path static responses registered before
+`listen()`; `listen()` blocks (it is the program's last statement in
+the usual shape). Unknown paths answer 404.
 
 ## Build
 
 Requirements: a POSIX system, C11 compiler, and Make.
 
 ```sh
-make
+make            # C core + example executable
+make module-so  # build/mz-http.so (needs MOZHI_REPO=…/mozhi for mzx_abi.h)
 ./build/hello
 ```
 
@@ -55,11 +100,22 @@ int main(void) {
 
 - HTTP/1.1 request line and headers; one request per connection.
 - `Content-Length` request bodies up to 1 MiB.
-- Exact method + path routes.
+- Exact method + path routes with static responses (no per-request
+  Mozhi callbacks in the module adapter yet — the interpreter's
+  built-in `web` module covers dynamic handlers).
 - `Connection: close` responses.
 - Single-threaded event loop; suitable as a small baseline, not a production
   reverse proxy or high-concurrency server.
 - Chunked request bodies, keep-alive, TLS, multipart parsing, and async handlers
   are not implemented yet.
 
-See [architecture](docs/architecture.md) and [security notes](docs/security.md).
+## Tests
+
+```sh
+# against a locally built mozhi interpreter:
+MOZHI_BIN=/path/to/mozhi bash tests/module_test.sh
+```
+
+The suite compiles the module, packages the container, installs it
+binary-only, imports it in a real Mozhi program and performs live HTTP
+requests. See [architecture](docs/architecture.md) and [security notes](docs/security.md).

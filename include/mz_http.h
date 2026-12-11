@@ -41,6 +41,10 @@ int mz_http_server_run(mz_http_server *server);
 void mz_http_server_stop(mz_http_server *server);
 void mz_http_server_free(mz_http_server *server);
 
+/* accessors for module adapters */
+unsigned short mz_http_port(const mz_http_server *server);
+size_t mz_http_route_count(const mz_http_server *server);
+
 void mz_http_response_set(mz_http_response *response, int status,
                           const char *content_type, const char *body,
                           size_t body_len);
