@@ -29,7 +29,8 @@ include = ["include", "sdk/include"]
 
 [mzx]
 module = "mz_http"
-abi = "2"   # MZX ABI v2: dynamic per-request Mozhi callbacks
+# abi = "2": MZX ABI v2 — dynamic per-request Mozhi callbacks
+abi = "2"
 
 [mzx.exports]
 version = 0

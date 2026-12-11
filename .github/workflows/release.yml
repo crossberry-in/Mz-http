@@ -155,7 +155,7 @@ jobs:
           source "$RUNNER_TEMP/build-meta.env"
           ART="build/$artifact"
           SHA="$(cut -d' ' -f1 "$ART.sha256")"
-          ABI="$(sed -n 's/^abi *= *"\([0-9]*\)"/\1/p' mozhi.toml | head -1)"
+          ABI="$(sed -n 's/^abi *= *"\([0-9]*\)".*/\1/p' mozhi.toml | head -1)"
           ABI="${ABI:-1}"
           python3 tools/mzx_release_tools.py release-manifest \
             "$name" "$version" "$artifact" "$SHA" \
