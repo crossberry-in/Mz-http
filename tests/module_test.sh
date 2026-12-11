@@ -22,9 +22,16 @@ if [ -z "$MOZHI_BIN" ] || [ ! -x "$MOZHI_BIN" ]; then
 fi
 MZ="$(cd "$(dirname "$MOZHI_BIN")" && pwd)/$(basename "$MOZHI_BIN")"
 
-INTERP_INC="$(pwd)/mozhi-runtime/interpreter/include"
-[ -d "$INTERP_INC" ] || INTERP_INC="${MOZHI_REPO:-$ROOT/mozhi-runtime}/interpreter/include"
-[ -d "$INTERP_INC" ] || INTERP_INC="$(cd "$(dirname "$MOZHI_BIN")/.." && pwd)/include"
+# ABI include dir: the vendored sdk/include ships mzx_abi.h, so the
+# suite is self-contained; a mozhi-runtime/ checkout or MOZHI_BIN tree
+# can override when present.
+if [ -f "$ROOT/sdk/include/mzx_abi.h" ]; then
+    INTERP_INC="$ROOT/sdk/include"
+else
+    INTERP_INC="$(pwd)/mozhi-runtime/interpreter/include"
+    [ -d "$INTERP_INC" ] || INTERP_INC="${MOZHI_REPO:-$ROOT/mozhi-runtime}/interpreter/include"
+    [ -d "$INTERP_INC" ] || INTERP_INC="$(cd "$(dirname "$MOZHI_BIN")/.." && pwd)/include"
+fi
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT

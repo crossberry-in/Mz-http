@@ -27,11 +27,12 @@ clean:
 	rm -rf $(BUILD)
 
 # ------------------------------------------------------------------
-# MZX library module (mz-http.mzx) — requires the Mozhi interpreter
-# headers; MOZHI_REPO points at a checkout of crossberry-in/mozhi
-# (CI checks it out at mozhi-runtime/, which is probed first).
+# MZX library module (mz-http-<platform>.mzx) — needs mzx_abi.h, which
+# ships VENDORED in sdk/include (self-contained: no Mozhi checkout
+# required). mozhi-runtime/ and $MOZHI_REPO are probed only to prefer
+# a live checkout's header when one exists.
 # ------------------------------------------------------------------
-MZ_INC := $(if $(wildcard mozhi-runtime/interpreter/include),mozhi-runtime/interpreter/include,$(MOZHI_REPO)/interpreter/include)
+MZ_INC := $(if $(wildcard sdk/include/mzx_abi.h),sdk/include,$(if $(wildcard mozhi-runtime/interpreter/include),mozhi-runtime/interpreter/include,$(MOZHI_REPO)/interpreter/include))
 MODULE_OBJ := $(BUILD)/mz_http_module.o
 HELPERS_OBJ := $(BUILD)/mzx_value_helpers.o
 MODULE_SO := $(BUILD)/mz-http.so

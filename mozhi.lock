@@ -2,6 +2,6 @@
 # Deterministic: same entries, same tree. Do not edit by hand.
 [[package]]
 name = "mz-http"
-version = "1.0.0"
-source = "/home/z/my-project/audit/Mz-http"
+version = "1.0.2"
+source = "/home/z/my-project/pkg-work/Mz-http-up"
 
